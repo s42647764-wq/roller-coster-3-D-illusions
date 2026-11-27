@@ -1,0 +1,368 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>3D Roller Coaster Adventure</title>
+
+<style>
+* {
+  margin: 0;
+  padding: 0;
+  box-sizing: border-box;
+}
+
+body {
+  overflow: hidden;
+  font-family: Arial, sans-serif;
+  background: #071426;
+}
+
+#game {
+  width: 100vw;
+  height: 100vh;
+}
+
+#ui {
+  position: absolute;
+  top: 20px;
+  left: 20px;
+  color: white;
+  z-index: 10;
+  background: rgba(0,0,0,0.55);
+  padding: 18px;
+  border-radius: 12px;
+  line-height: 1.8;
+}
+
+h2 {
+  color: #00e5ff;
+  margin-bottom: 8px;
+}
+
+button {
+  background: #00bcd4;
+  color: black;
+  border: none;
+  padding: 10px 16px;
+  border-radius: 7px;
+  cursor: pointer;
+  font-weight: bold;
+  margin: 4px;
+}
+
+button:hover {
+  background: #80deea;
+}
+
+#help {
+  position: absolute;
+  bottom: 20px;
+  left: 50%;
+  transform: translateX(-50%);
+  color: white;
+  background: rgba(0,0,0,0.6);
+  padding: 12px 20px;
+  border-radius: 10px;
+  text-align: center;
+  width: max-content;
+  max-width: 95%;
+}
+</style>
+</head>
+
+<body>
+
+<div id="game"></div>
+
+<div id="ui">
+  <h2>🎢 Roller Coaster 3D</h2>
+  <div>Speed: <span id="speed">50</span>%</div>
+  <div>Status: <span id="status">Running</span></div>
+  <button onclick="togglePause()">Pause / Play</button>
+  <button onclick="restart()">Restart Ride</button>
+</div>
+
+<div id="help">
+  ↑ Increase Speed | ↓ Decrease Speed | SPACE Pause | R Restart
+</div>
+
+<script type="module">
+import * as THREE from
+'https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js';
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x87ceeb);
+scene.fog = new THREE.Fog(0x87ceeb, 65, 190);
+
+const camera = new THREE.PerspectiveCamera(
+  75, window.innerWidth/window.innerHeight, 0.1, 500
+);
+
+const renderer = new THREE.WebGLRenderer({antialias:true});
+renderer.setSize(window.innerWidth, window.innerHeight);
+renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+document.getElementById("game").appendChild(renderer.domElement);
+
+// LIGHTING
+scene.add(new THREE.HemisphereLight(0xffffff, 0x52634b, 2));
+
+const sun = new THREE.DirectionalLight(0xffffff, 2.5);
+sun.position.set(30, 60, 20);
+sun.castShadow = true;
+scene.add(sun);
+
+// GROUND
+const ground = new THREE.Mesh(
+  new THREE.PlaneGeometry(400,400),
+  new THREE.MeshStandardMaterial({color:0x347b37})
+);
+ground.rotation.x = -Math.PI/2;
+ground.position.y = -1;
+ground.receiveShadow = true;
+scene.add(ground);
+
+// MOUNTAINS
+for(let i=0;i<35;i++){
+  const h = 12 + Math.random()*28;
+  const mountain = new THREE.Mesh(
+    new THREE.ConeGeometry(8+Math.random()*12,h,5),
+    new THREE.MeshStandardMaterial({color:0x607d8b})
+  );
+  const angle = i/35*Math.PI*2;
+  mountain.position.set(
+    Math.cos(angle)*95,
+    h/2-1,
+    Math.sin(angle)*95
+  );
+  scene.add(mountain);
+}
+
+// ROLLER COASTER PATH
+const points = [
+  new THREE.Vector3(0,5,0),
+  new THREE.Vector3(12,10,-10),
+  new THREE.Vector3(25,23,-18),
+  new THREE.Vector3(35,8,-5),
+  new THREE.Vector3(28,4,18),
+  new THREE.Vector3(10,17,30),
+  new THREE.Vector3(-12,27,25),
+  new THREE.Vector3(-30,7,15),
+  new THREE.Vector3(-35,4,-10),
+  new THREE.Vector3(-20,15,-28),
+  new THREE.Vector3(-5,25,-25)
+];
+
+const track = new THREE.CatmullRomCurve3(
+  points, true, "catmullrom", 0.5
+);
+
+const trackLength = 500;
+const samples = [];
+const sides = [];
+
+for(let i=0;i<=trackLength;i++){
+  const t=i/trackLength;
+  const p=track.getPointAt(t);
+  const tangent=track.getTangentAt(t).normalize();
+  const side=new THREE.Vector3()
+    .crossVectors(tangent,new THREE.Vector3(0,1,0))
+    .normalize();
+
+  samples.push(p);
+  sides.push(side);
+}
+
+// RAILS
+function createRail(offset){
+  const railPoints = samples.map((p,i)=>
+    p.clone().addScaledVector(sides[i],offset)
+  );
+
+  const railCurve = new THREE.CatmullRomCurve3(railPoints);
+  const rail = new THREE.Mesh(
+    new THREE.TubeGeometry(railCurve,trackLength,0.16,8,false),
+    new THREE.MeshStandardMaterial({
+      color:0x333333,
+      metalness:0.85,
+      roughness:0.25
+    })
+  );
+  rail.castShadow=true;
+  scene.add(rail);
+}
+
+createRail(-0.9);
+createRail(0.9);
+
+// SLEEPERS
+for(let i=0;i<trackLength;i+=5){
+  const sleeper = new THREE.Mesh(
+    new THREE.BoxGeometry(2.8,0.22,0.45),
+    new THREE.MeshStandardMaterial({color:0x5d4037})
+  );
+
+  const p=samples[i];
+  const tangent=track.getTangentAt(i/trackLength);
+  sleeper.position.copy(p);
+  sleeper.position.y-=0.12;
+  sleeper.rotation.y=Math.atan2(tangent.x,tangent.z);
+  scene.add(sleeper);
+}
+
+// SUPPORT PILLARS
+for(let i=0;i<trackLength;i+=12){
+  const p=samples[i];
+
+  if(p.y>1){
+    const height=p.y+1;
+
+    const pillar = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.16,0.22,height,8),
+      new THREE.MeshStandardMaterial({color:0x555555})
+    );
+
+    pillar.position.set(p.x,height/2-1,p.z);
+    pillar.castShadow=true;
+    scene.add(pillar);
+  }
+}
+
+// TREES
+for(let i=0;i<90;i++){
+  const x=(Math.random()-0.5)*150;
+  const z=(Math.random()-0.5)*150;
+
+  const tree = new THREE.Group();
+
+  const trunk = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.3,0.5,3,7),
+    new THREE.MeshStandardMaterial({color:0x795548})
+  );
+  trunk.position.y=0.5;
+  tree.add(trunk);
+
+  const leaves = new THREE.Mesh(
+    new THREE.ConeGeometry(2.5,7,8),
+    new THREE.MeshStandardMaterial({color:0x145a32})
+  );
+  leaves.position.y=4;
+  tree.add(leaves);
+
+  tree.position.set(x,-1,z);
+  scene.add(tree);
+}
+
+// ROLLER COASTER CART
+const cart = new THREE.Group();
+
+const body = new THREE.Mesh(
+  new THREE.BoxGeometry(2.3,0.9,3.2),
+  new THREE.MeshStandardMaterial({
+    color:0xff1744,
+    metalness:0.4,
+    roughness:0.3
+  })
+);
+body.position.y=0.5;
+cart.add(body);
+
+const seat = new THREE.Mesh(
+  new THREE.BoxGeometry(1.9,0.7,1.1),
+  new THREE.MeshStandardMaterial({color:0x222222})
+);
+seat.position.set(0,1.2,0.4);
+cart.add(seat);
+
+for(let x of [-0.9,0.9]){
+  for(let z of [-1,1]){
+    const wheel=new THREE.Mesh(
+      new THREE.CylinderGeometry(0.35,0.35,0.2,16),
+      new THREE.MeshStandardMaterial({color:0x111111})
+    );
+    wheel.rotation.z=Math.PI/2;
+    wheel.position.set(x,0,z);
+    cart.add(wheel);
+  }
+}
+
+scene.add(cart);
+
+// GAME VARIABLES
+let progress=0;
+let speed=0.05;
+let paused=false;
+
+window.togglePause=()=>{
+  paused=!paused;
+  document.getElementById("status").textContent=
+    paused?"Paused":"Running";
+};
+
+window.restart=()=>{
+  progress=0;
+  paused=false;
+  document.getElementById("status").textContent="Running";
+};
+
+window.addEventListener("keydown",(e)=>{
+  if(e.code==="ArrowUp") speed=Math.min(0.15,speed+0.01);
+  if(e.code==="ArrowDown") speed=Math.max(0.01,speed-0.01);
+  if(e.code==="Space") togglePause();
+  if(e.code==="KeyR") restart();
+});
+
+// ANIMATION
+function animate(){
+  requestAnimationFrame(animate);
+
+  if(!paused){
+    progress+=speed*0.001;
+    if(progress>=1) progress=0;
+  }
+
+  const p=track.getPointAt(progress);
+  const tangent=track.getTangentAt(progress).normalize();
+
+  // CART POSITION
+  cart.position.copy(p);
+  cart.position.y+=0.25;
+
+  cart.quaternion.setFromUnitVectors(
+    new THREE.Vector3(0,0,-1),
+    tangent
+  );
+
+  // FIRST PERSON FOLLOW CAMERA
+  const cameraPosition=p.clone()
+    .addScaledVector(tangent,-3.5);
+  cameraPosition.y+=2.5;
+
+  camera.position.lerp(cameraPosition,0.12);
+
+  const lookAt=p.clone().addScaledVector(tangent,12);
+  lookAt.y+=1.5;
+
+  camera.lookAt(lookAt);
+
+  document.getElementById("speed").textContent=
+    Math.round(speed/0.15*100);
+
+  renderer.render(scene,camera);
+}
+
+animate();
+
+// RESPONSIVE SCREEN
+window.addEventListener("resize",()=>{
+  camera.aspect=window.innerWidth/window.innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(window.innerWidth,window.innerHeight);
+});
+</script>
+
+</body>
+</html>
